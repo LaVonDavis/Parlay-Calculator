@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Strategic Parlay Analyzer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .modal { display: none; position: fixed; z-index: 100; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.4); padding-top: 60px; }
+        .modal-content { background-color: #1f2937; color:white; margin: 5% auto; padding: 20px; border: 1px solid #4b5563; width: 90%; max-width: 450px; border-radius: 8px; text-align: center; }
+        .modal-close-button { color: #9ca3af; float: right; font-size: 28px; font-weight: bold; }
+        .modal-close-button:hover, .modal-close-button:focus { color: #e5e7eb; text-decoration: none; cursor: pointer; }
+        
+        .parlay-item.is-selected { border: 2px solid #34d399; /* Green-400 */ box-shadow: 0 0 10px rgba(52, 211, 153, 0.5); }
+        .parlay-item.is-conflicting { opacity: 0.5; background-color: #374151 !important; cursor: not-allowed; }
+        .parlay-item.is-conflicting .select-parlay-checkbox { display: none; } 
+
+        .suggested-optimal-group-item { border-left: 4px solid #fbbf24; /* Amber-400 */ }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center p-4 selection:bg-sky-500 selection:text-white">
+
+    <div class="w-full max-w-5xl bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl sm:text-4xl font-bold text-sky-400">Advanced Strategic Parlay Analyzer</h1>
+            <p class="text-gray-400 mt-2">Input legs, analyze parlays, build diversified bet groups, and calculate proportional bet sizes.</p>
+        </header>
+
+        <div class="mb-8 p-6 bg-gray-700 rounded-lg shadow-md">
+            <h2 class="text-xl font-semibold mb-4 text-sky-300">1. Add Parlay Leg</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-5 gap-4 items-end">
+                <div class="sm:col-span-3">
+                    <label for="legDescription" class="block text-sm font-medium text-gray-300 mb-1">Leg Description</label>
+                    <input type="text" id="legDescription" placeholder="E.g., Player X over 25.5 points" class="w-full p-3 bg-gray-600 border-gray-500 rounded-md focus:ring-sky-500 text-white placeholder-gray-400">
+                </div>
+                <div>
+                    <label for="legPercentChance" class="block text-sm font-medium text-gray-300 mb-1">Your Est. Chance (%)</label>
+                    <input type="number" id="legPercentChance" placeholder="E.g., 60" min="1" max="99" class="w-full p-3 bg-gray-600 border-gray-500 rounded-md focus:ring-sky-500 text-white placeholder-gray-400">
+                </div>
+                <button id="addLegButton" class="sm:col-span-1 w-full bg-sky-500 hover:bg-sky-600 text-white font-semibold py-3 px-4 rounded-md transition">Add Leg</button>
+            </div>
+        </div>
+
+        <div id="currentLegsSection" class="mb-8">
+            <h3 class="text-lg font-semibold mb-3 text-sky-300">Current Input Legs (Direct & Auto-Opposites):</h3>
+            <div id="legsList" class="space-y-3"><p class="text-gray-400 italic">No legs added yet.</p></div>
+            <button id="clearLegsButton" class="mt-4 bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-4 rounded-md hidden">Clear All Input Legs</button>
+        </div>
+
+        <div class="text-center mb-8">
+            <button id="analyzeParlaysButton" class="bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg text-lg disabled:opacity-50 transition">
+                2. Analyze All Potential Parlays
+            </button>
+        </div>
+        
+        <div id="originalParlaySection" class="mb-8 p-4 bg-gray-700 rounded-lg shadow-md hidden">
+             <h3 class="text-xl font-semibold mb-2 text-sky-300">Original Parlay (from Your Direct Inputs):</h3>
+             <div id="originalParlayDisplay" class="text-lg"></div>
+        </div>
+
+        <div id="allPotentialParlaysSection" class="hidden">
+            <div class="flex flex-col sm:flex-row justify-between items-center mb-6">
+                <h2 class="text-2xl font-semibold text-sky-300 text-center sm:text-left mb-3 sm:mb-0">3. All Potential Parlays</h2>
+                <div class="w-full sm:w-auto">
+                    <label for="tierFilterSelect" class="block text-sm font-medium text-gray-300 mb-1">Filter by Parlay Length (Tier):</label>
+                    <select id="tierFilterSelect" class="w-full sm:w-auto p-2 bg-gray-600 border-gray-500 rounded-md text-white focus:ring-sky-500 focus:border-sky-500">
+                        <option value="all">Show All Tiers</option>
+                    </select>
+                </div>
+            </div>
+            <p class="text-center text-gray-400 mb-6 text-sm">Multi-select to build a diversified group. Options that share any underlying bet with your selection will be de-emphasized.</p>
+            <div id="allParlaysList" class="space-y-4"></div>
+        </div>
+        
+        <div id="actionsAndOptimalGroupSection" class="my-8 p-6 bg-gray-700 rounded-lg shadow-md hidden">
+            <h2 class="text-xl font-semibold mb-6 text-sky-300 text-center">4. Actions for Selected/Optimal Bets</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-8 items-start">
+                <div>
+                    <h3 class="text-lg font-medium text-amber-400 mb-2">Suggest Diversified Optimal Group:</h3>
+                    <p class="text-xs text-gray-400 mb-3">Finds a high-probability group where each underlying bet (e.g., Player X O/U) appears only once. Optionally filter by min. chance.</p>
+                    <div class="mb-3">
+                        <label for="minOptimalPercentInput" class="block text-xs font-medium text-gray-300 mb-1">Min. % Chance for Optimal Group (0-100, optional):</label>
+                        <input type="number" id="minOptimalPercentInput" placeholder="E.g., 10" min="0" max="100" class="w-full p-2 bg-gray-600 border-gray-500 rounded-md text-sm text-white placeholder-gray-400 focus:ring-amber-500">
+                    </div>
+                    <button id="findOptimalGroupButton" class="w-full bg-amber-500 hover:bg-amber-600 text-gray-900 font-semibold py-2.5 px-4 rounded-md transition">Suggest Optimal Group</button>
+                    <div id="suggestedOptimalGroupDisplay" class="mt-4 space-y-3"></div>
+                </div>
+                <div>
+                    <h3 class="text-lg font-medium text-teal-400 mb-2">Calculate Bet Sizes:</h3>
+                    <p class="text-xs text-gray-400 mb-1">For your *manually selected group* OR the *suggested optimal group*.</p>
+                    <p class="text-xs text-gray-400 mb-3">Distributes total stake proportionally to each parlay's win probability.</p>
+                    <label for="totalBetAmountInput" class="block text-sm font-medium text-gray-300 mb-1">Total Amount to Bet ($):</label>
+                    <input type="number" id="totalBetAmountInput" placeholder="E.g., 100" min="1" class="w-full p-3 mb-3 bg-gray-600 border-gray-500 rounded-md focus:ring-teal-500 text-white placeholder-gray-400">
+                    <button id="calculateBetSizesButton" class="w-full bg-teal-500 hover:bg-teal-600 text-white font-semibold py-2.5 px-4 rounded-md transition disabled:opacity-50" disabled>Calculate Sizes</button>
+                    <div id="betSizesDisplay" class="mt-4 space-y-2 text-sm"></div>
+                </div>
+            </div>
+        </div>
+
+        <footer class="mt-12 pt-6 border-t border-gray-600 text-center">
+            <p class="text-xs text-gray-500">Disclaimer: This tool is for informational purposes. All betting involves risk. Gamble responsibly.</p>
+        </footer>
+    </div>
+
+    <div id="errorModal" class="modal"><div class="modal-content"><span class="modal-close-button" onclick="closeModal()">&times;</span><p id="errorMessage" class="text-lg py-4"></p><button onclick="closeModal()" class="mt-4 bg-sky-500 hover:bg-sky-600 text-white font-semibold py-2 px-6 rounded-md">OK</button></div></div>
+
+    <script>
+        // --- Global State ---
+        let allInputLegs = []; 
+        let allGeneratedParlays = []; 
+        let manuallySelectedParlayIds = new Set();
+        let suggestedOptimalGroup = []; 
+
+        // --- DOM Elements ---
+        const legDescInput = document.getElementById('legDescription'); 
+        const legPercentInput = document.getElementById('legPercentChance');
+        const addLegBtn = document.getElementById('addLegButton');
+        const legsListDiv = document.getElementById('legsList');
+        const clearLegsBtn = document.getElementById('clearLegsButton');
+        const analyzeBtn = document.getElementById('analyzeParlaysButton');
+        const origParlaySect = document.getElementById('originalParlaySection');
+        const origParlayDisplay = document.getElementById('originalParlayDisplay');
+        const allPotParlaysSect = document.getElementById('allPotentialParlaysSection');
+        const tierFilterSelect = document.getElementById('tierFilterSelect'); 
+        const allParlaysListDiv = document.getElementById('allParlaysList');
+        const actionsSect = document.getElementById('actionsAndOptimalGroupSection');
+        const minOptimalPercentInput = document.getElementById('minOptimalPercentInput');
+        const findOptimalBtn = document.getElementById('findOptimalGroupButton');
+        const optimalGroupDiv = document.getElementById('suggestedOptimalGroupDisplay');
+        const totalBetAmountInput = document.getElementById('totalBetAmountInput');
+        const calcBetSizesBtn = document.getElementById('calculateBetSizesButton');
+        const betSizesDiv = document.getElementById('betSizesDisplay');
+        const errorModal = document.getElementById('errorModal');
+        const errorMsgElem = document.getElementById('errorMessage');
+
+        // --- Utility Functions ---
+        function showError(msg) { errorMsgElem.textContent = msg; errorModal.style.display = 'block'; }
+        function closeModal() { errorModal.style.display = 'none'; }
+        window.onclick = (e) => { if (e.target == errorModal) closeModal(); };
+
+        function americanToDecimal(a) { const o = parseInt(a); if(isNaN(o)) return null; return o > 0 ? (o/100)+1 : (100/Math.abs(o))+1; }
+        function decimalToAmerican(d) { if(d==null||d<=1) return null; return d>=2 ? Math.round((d-1)*100) : Math.round(-100/(d-1)); }
+        function probToAmerican(p) { if(p<=0||p>=1) return null; if(p===0.5) return 100; return p>0.5 ? Math.round(-(p/(1-p))*100) : Math.round(((1-p)/p)*100); }
+        function isValidPercent(s) { const p = parseFloat(s); return !isNaN(p) && p>=1 && p<=99; }
+        function getCombinations(arr, len) { const r = []; function f(i, c) { if (c.length===len) { r.push([...c]); return; } if (i>=arr.length) return; c.push(arr[i]); f(i+1,c); c.pop(); if (arr.length-(i+1)>=len-c.length) f(i+1,c); } f(0,[]); return r; }
+
+        // --- Core Logic ---
+        function addLeg() {
+            const d = legDescInput.value.trim(), pStr = legPercentInput.value.trim();
+            if (!d) { showError('Leg description needed.'); return; }
+            if (!isValidPercent(pStr)) { showError('Percent chance: 1-99.'); return; }
+            const pPct = parseFloat(pStr)/100, iPct = 1-pPct;
+            const pOdds = probToAmerican(pPct), iOdds = probToAmerican(iPct);
+            if (pOdds===null || iOdds===null) { showError('Odds calculation error.'); return; }
+            const grpId = `grp_${Date.now()}_${Math.random().toString(36).substring(2,7)}`; 
+            allInputLegs.push({d,o:pOdds,id:`leg_${grpId}_p`,isDirect:true,pct:pPct,grpId});
+            allInputLegs.push({d:`[OPPOSITE] ${d}`,o:iOdds,id:`leg_${grpId}_o`,isDirect:false,pct:iPct,grpId});
+            legDescInput.value=''; legPercentInput.value=''; renderInputLegs(); legDescInput.focus();
+        }
+
+        function removeLegGroup(grpId) {
+            allInputLegs = allInputLegs.filter(l => l.grpId !== grpId);
+            renderInputLegs(); resetAnalysisAndSelections();
+        }
+        function clearAllLegs() { allInputLegs=[]; renderInputLegs(); resetAnalysisAndSelections(); }
+        
+        function resetAnalysisAndSelections() {
+            allGeneratedParlays = []; manuallySelectedParlayIds.clear(); suggestedOptimalGroup = [];
+            origParlaySect.classList.add('hidden');
+            allPotParlaysSect.classList.add('hidden'); allParlaysListDiv.innerHTML = '';
+            tierFilterSelect.innerHTML = '<option value="all">Show All Tiers</option>'; 
+            actionsSect.classList.add('hidden');
+            optimalGroupDiv.innerHTML = ''; betSizesDiv.innerHTML = '';
+            calcBetSizesBtn.disabled = true;
+        }
+
+        function analyzeAll() {
+            resetAnalysisAndSelections();
+            const directInputs = allInputLegs.filter(l => l.isDirect);
+            if (directInputs.length === 0) { showError('Add at least one leg to analyze.'); return; }
+
+            let oDec=1, oProb=1, oErr=false;
+            directInputs.forEach(l => { const dec=americanToDecimal(l.o); if(dec===null) oErr=true; oDec*=dec; oProb*=l.pct; });
+            if (!oErr) {
+                const am=decimalToAmerican(oDec);
+                originalParlayDisplay.innerHTML = `
+                    <p>Odds: <span class="font-semibold ${am > 0 ? 'text-green-400' : 'text-red-400'}">${am!==null?(am>0?'+':''):''}${am ?? 'N/A'}</span></p>
+                    <p>Implied Probability: <span class="font-semibold text-sky-300">${(oProb*100).toFixed(2)}%</span></p>
+                    <p class="text-xs text-gray-400">Based on ${directInputs.length}-Leg Parlay of your direct inputs.</p>`;
+                origParlaySect.classList.remove('hidden');
+            }
+
+            const maxTierForCombinations = directInputs.length;
+            if (allInputLegs.length < 2 && maxTierForCombinations < 2) { 
+                showError('Need at least 2 total legs (inputs + opposites) for any parlay generation if only 1 direct input, or more direct inputs.'); 
+                return; 
+            }
+            
+            allGeneratedParlays = []; 
+            for (let k = maxTierForCombinations; k >= 2; k--) { 
+                getCombinations(allInputLegs, k).forEach(combo => {
+                    let cDec=1, cProb=1, cErr=false;
+                    const pLegIds = combo.map(l=>l.id).sort().join(','); 
+                    combo.forEach(l => { const dec=americanToDecimal(l.o); if(dec===null) cErr=true; cDec*=dec; cProb*=l.pct; });
+                    if (!cErr) { 
+                        const am=decimalToAmerican(cDec); 
+                        if (am!==null) {
+                            if (!allGeneratedParlays.some(p => p.id === `parlay_${pLegIds}`)) {
+                                allGeneratedParlays.push({legs:combo,o:am,prob:cProb,tier:k,id:`parlay_${pLegIds}`});
+                            }
+                        }
+                    }
+                });
+            }
+            allGeneratedParlays.sort((a,b) => b.prob - a.prob); 
+            populateTierFilter(); 
+            renderAllPotentialParlays(); 
+            if(allGeneratedParlays.length > 0) {
+                allPotParlaysSect.classList.remove('hidden');
+                actionsSect.classList.remove('hidden');
+            } else {
+                showError("No valid parlays (2+ legs) could be generated from the current input legs and specified tiers.");
+            }
+        }
+        
+        // --- Conflict Detection ---
+        function doParlaysHaveOpposingLegs(parlayA, parlayB) { // Takes two parlay objects
+            if (!parlayA || !parlayB || parlayA.id === parlayB.id) return false; // Cannot oppose self
+            for (const legA of parlayA.legs) {
+                for (const legB of parlayB.legs) {
+                    // Check if legA and legB are opposites (same grpId, different isDirect status)
+                    if (legA.grpId === legB.grpId && legA.isDirect !== legB.isDirect) return true;
+                }
+            }
+            return false;
+        }
+
+        function doParlaysShareAnyProposition(parlayA, parlayB) { // Takes two parlay objects
+             if (!parlayA || !parlayB || parlayA.id === parlayB.id) return false; // Cannot share with self in this context
+            const parlayAGroupIds = new Set(parlayA.legs.map(l => l.grpId));
+            for (const legB of parlayB.legs) {
+                if (parlayAGroupIds.has(legB.grpId)) return true;
+            }
+            return false;
+        }
+
+
+        function updateConflictVisualsAndAvailability() {
+            const currentSelectedParlays = Array.from(manuallySelectedParlayIds).map(id => allGeneratedParlays.find(p => p.id === id)).filter(Boolean);
+            
+            document.querySelectorAll('#allParlaysList .parlay-item').forEach(itemEl => {
+                const parlayId = itemEl.dataset.parlayId;
+                const parlayInList = allGeneratedParlays.find(p => p.id === parlayId);
+                if (!parlayInList) return;
+
+                let isVisuallyConflicting = false;
+                if (!manuallySelectedParlayIds.has(parlayId)) { // Only check non-selected items against the selected group
+                    for (const selectedP of currentSelectedParlays) {
+                        if (doParlaysHaveOpposingLegs(parlayInList, selectedP) || doParlaysShareAnyProposition(parlayInList, selectedP)) {
+                            isVisuallyConflicting = true;
+                            break;
+                        }
+                    }
+                }
+                
+                itemEl.classList.toggle('is-conflicting', isVisuallyConflicting);
+                const checkbox = itemEl.querySelector('.select-parlay-checkbox');
+                if (checkbox) checkbox.disabled = isVisuallyConflicting;
+            });
+            calcBetSizesBtn.disabled = manuallySelectedParlayIds.size === 0 && suggestedOptimalGroup.length === 0;
+        }
+        
+        function toggleParlaySelection(parlayIdToToggle, checkbox) {
+            const parlayToToggle = allGeneratedParlays.find(p => p.id === parlayIdToToggle);
+            if (!parlayToToggle) return;
+
+            if (checkbox.checked) {
+                // Check for conflicts before adding
+                let conflictsExist = false;
+                manuallySelectedParlayIds.forEach(selectedId => {
+                    const alreadySelectedParlay = allGeneratedParlays.find(p => p.id === selectedId);
+                    if (alreadySelectedParlay) {
+                        if (doParlaysHaveOpposingLegs(parlayToToggle, alreadySelectedParlay) || doParlaysShareAnyProposition(parlayToToggle, alreadySelectedParlay)) {
+                            conflictsExist = true;
+                        }
+                    }
+                });
+
+                if (conflictsExist) {
+                    showError(`Cannot select "${formatParlayDescBrief(parlayToToggle)}" as it shares an underlying bet or has opposing legs with your current selection.`);
+                    checkbox.checked = false; // Revert checkbox
+                    return; // Stop before adding to set
+                }
+                manuallySelectedParlayIds.add(parlayIdToToggle);
+            } else {
+                manuallySelectedParlayIds.delete(parlayIdToToggle);
+            }
+            // Update visual state of the toggled item
+            document.querySelector(`.parlay-item[data-parlay-id="${parlayIdToToggle}"]`).classList.toggle('is-selected', checkbox.checked);
+            // Update conflict states for all other items
+            updateConflictVisualsAndAvailability();
+        }
+
+
+        function findOptimal() {
+            optimalGroupDiv.innerHTML = ''; 
+            suggestedOptimalGroup = []; 
+            manuallySelectedParlayIds.clear(); 
+            
+            const currentTierFilter = tierFilterSelect.value;
+            tierFilterSelect.value = 'all'; 
+            renderAllPotentialParlays(); 
+
+            if (allGeneratedParlays.length === 0) { showError('No parlays generated to find an optimal group from.'); tierFilterSelect.value = currentTierFilter; return; }
+            
+            const minPercentFilter = parseFloat(minOptimalPercentInput.value) || 0; 
+
+            // Greedy approach:
+            // Iterate through allGeneratedParlays (already sorted by probability globally)
+            allGeneratedParlays.forEach(pCandidate => { 
+                let hasOpposingLegsWithGroup = false;
+                let sharesPropositionWithGroup = false;
+
+                for (const pInOptimal of suggestedOptimalGroup) {
+                    if (doParlaysHaveOpposingLegs(pCandidate, pInOptimal)) {
+                        hasOpposingLegsWithGroup = true;
+                        break;
+                    }
+                    if (doParlaysShareAnyProposition(pCandidate, pInOptimal)) {
+                        sharesPropositionWithGroup = true;
+                        break;
+                    }
+                }
+
+                // Add to group if no hard conflicts (opposing legs) AND no shared propositions
+                if (!hasOpposingLegsWithGroup && !sharesPropositionWithGroup) {
+                    suggestedOptimalGroup.push(pCandidate);
+                }
+            });
+
+            // Filter this initial group by the minimum percentage
+            suggestedOptimalGroup = suggestedOptimalGroup.filter(p => (p.prob * 100) >= minPercentFilter);
+
+
+            if (suggestedOptimalGroup.length > 0) {
+                optimalGroupDiv.innerHTML = '<h4 class="text-md font-semibold text-amber-300 mb-2">Suggested Diversified Group:</h4>';
+                suggestedOptimalGroup.forEach(p => {
+                    const el = createParlayDisplayElement(p, false, true); 
+                    optimalGroupDiv.appendChild(el);
+                });
+            } else {
+                optimalGroupDiv.innerHTML = '<p class="text-gray-400 italic">Could not form a suggested optimal group (possibly due to filters or no non-conflicting/non-overlapping high-probability options).</p>';
+            }
+            
+            tierFilterSelect.value = currentTierFilter; 
+            renderAllPotentialParlays(); 
+            calcBetSizesBtn.disabled = suggestedOptimalGroup.length === 0;
+            updateConflictVisualsAndAvailability(); 
+        }
+
+        function calculateBetSizes() {
+            betSizesDiv.innerHTML = '';
+            const totalAmount = parseFloat(totalBetAmountInput.value);
+            if (isNaN(totalAmount) || totalAmount <= 0) { showError('Valid total bet amount needed.'); return; }
+
+            const targetGroup = suggestedOptimalGroup.length > 0 && optimalGroupDiv.innerHTML.includes("Suggested Diversified Group:") 
+                                ? suggestedOptimalGroup 
+                                : Array.from(manuallySelectedParlayIds).map(id => allGeneratedParlays.find(p => p.id === id)).filter(Boolean);
+
+            if (targetGroup.length === 0) { showError('No parlays selected or suggested to size bets for.'); return; }
+
+            const sumProbs = targetGroup.reduce((sum, p) => sum + p.prob, 0);
+            if (sumProbs === 0) { showError('Cannot size bets for group with zero total probability.'); return; }
+
+            betSizesDiv.innerHTML = `<h4 class="text-md font-semibold text-teal-300 mb-2">Suggested Bet Sizes (Total: $${totalAmount.toFixed(2)}):</h4>`;
+            targetGroup.forEach(p => {
+                const betSize = (p.prob / sumProbs) * totalAmount;
+                const el = document.createElement('div');
+                el.className = 'p-2 bg-gray-600 rounded-md';
+                el.innerHTML = `
+                    <p class="text-gray-200">${formatParlayDescBrief(p)}: 
+                        <span class="font-semibold text-green-400">$${betSize.toFixed(2)}</span>
+                        <span class="text-xs text-gray-400">(${(p.prob * 100).toFixed(1)}% of prob. sum)</span>
+                    </p>`;
+                betSizesDiv.appendChild(el);
+            });
+        }
+        
+        function formatParlayDescBrief(parlay) {
+            if (!parlay || !parlay.legs) return "N/A";
+            return parlay.legs.map(l => l.d.replace("[OPPOSITE] ", "Opp.")).slice(0,2).join(' / ') + (parlay.legs.length > 2 ? ' / ...' : '') + ` (${parlay.tier}-Leg)`;
+        }
+
+        // --- Rendering ---
+        function renderInputLegs() {
+            legsListDiv.innerHTML = '';
+            if(allInputLegs.length===0){ legsListDiv.innerHTML='<p class="text-gray-400 italic">No legs added yet.</p>'; clearLegsBtn.classList.add('hidden'); analyzeBtn.disabled=true; return; }
+            const grouped = {}; allInputLegs.forEach(l=>{if(!grouped[l.grpId])grouped[l.grpId]=[]; grouped[l.grpId].push(l);});
+            Object.values(grouped).forEach(g=>{
+                const el=document.createElement('div'); el.className='p-3 bg-gray-600 rounded-md flex justify-between items-center shadow';
+                let h=`<div class="flex-grow">`;
+                g.sort((a,b)=>a.isDirect?-1:1).forEach(l=>{ 
+                    h+=`<div class="mb-1"><span class="font-medium ${l.isDirect?'text-sky-400':'text-orange-400'}">${l.d}</span>
+                        <span class="text-sm text-gray-300 ml-2">(Odds: ${l.o>0?'+':''}${l.o}) (${(l.pct*100).toFixed(0)}% ch.)</span>
+                        <span class="text-xs ${l.isDirect?'text-sky-500':'text-orange-500'} ml-1">[${l.isDirect?"Direct":"Auto-Opp."}]</span></div>`;
+                });
+                h+=`</div><button onclick="removeLegGroup('${g[0].grpId}')" class="ml-4 text-red-400 hover:text-red-300 text-xs font-semibold py-1 px-2 rounded-md bg-gray-700 hover:bg-gray-500 transition-colors">Remove Pair</button>`;
+                el.innerHTML=h; legsListDiv.appendChild(el);
+            });
+            clearLegsBtn.classList.remove('hidden'); analyzeBtn.disabled=false;
+        }
+
+        function createParlayDisplayElement(p, includeCheckbox, isOptimalHighlight = false) {
+            const el = document.createElement('div');
+            el.className = `parlay-item p-4 bg-gray-700/80 rounded-lg shadow-md hover:bg-gray-600/80 transition-colors ${isOptimalHighlight ? 'suggested-optimal-group-item' : ''}`;
+            el.dataset.parlayId = p.id;
+
+            let legsHtml = p.legs.map(l => {
+                return `<li class="ml-4 text-sm ${l.isDirect?'text-gray-200':'text-gray-300'}">${l.d} 
+                            <span class="text-gray-400">(Odds: ${l.o>0?'+':''}${l.o}, ${(l.pct*100).toFixed(0)}% ch.)</span>
+                            <span class="text-xs ${l.isDirect?'text-sky-500':'text-orange-500'}">[${l.isDirect?"Direct":"Auto-Opp."}]</span>
+                        </li>`;}).join('');
+            
+            const checkboxHtml = includeCheckbox ? `
+                <div class="mt-3 flex items-center">
+                    <input type="checkbox" id="cb_${p.id}" class="select-parlay-checkbox h-4 w-4 text-green-500 border-gray-500 rounded focus:ring-green-400 bg-gray-600" onchange="toggleParlaySelection('${p.id}', this)">
+                    <label for="cb_${p.id}" class="ml-2 text-sm text-green-300 cursor-pointer">Select this parlay</label>
+                </div>` : '';
+
+            el.innerHTML = `
+                <p class="font-bold text-lg ${isOptimalHighlight ? 'text-amber-300' : (includeCheckbox ? 'text-sky-400' : 'text-white')} mb-2">
+                    Probability: <span class="text-green-400">${(p.prob*100).toFixed(2)}%</span> | 
+                    Odds: <span class="text-green-400">${p.o>0?'+':''}${p.o}</span> | 
+                    <span class="text-yellow-400">${p.tier}-Leg Parlay</span>
+                </p>
+                <ul class="space-y-1">${legsHtml}</ul>
+                ${checkboxHtml}`;
+            return el;
+        }
+        
+        function populateTierFilter() {
+            tierFilterSelect.innerHTML = '<option value="all">Show All Tiers</option>'; 
+            if (allGeneratedParlays.length === 0) return;
+
+            const uniqueTiers = [...new Set(allGeneratedParlays.map(p => p.tier))].sort((a,b) => a - b);
+            uniqueTiers.forEach(tier => {
+                const option = document.createElement('option');
+                option.value = tier;
+                option.textContent = `${tier}-Leg Parlays`;
+                tierFilterSelect.appendChild(option);
+            });
+        }
+
+        function renderAllPotentialParlays() {
+            allParlaysListDiv.innerHTML = '';
+            const selectedTier = tierFilterSelect.value;
+            
+            let parlaysToDisplay = allGeneratedParlays;
+            if (selectedTier !== 'all') {
+                parlaysToDisplay = allGeneratedParlays.filter(p => p.tier === parseInt(selectedTier));
+            }
+            
+            if(parlaysToDisplay.length===0){ 
+                allParlaysListDiv.innerHTML = selectedTier === 'all' ? 
+                    '<p class="text-gray-400 italic">No parlays generated.</p>' :
+                    `<p class="text-gray-400 italic">No ${selectedTier}-Leg parlays found.</p>`;
+            } else {
+                 parlaysToDisplay.forEach(p => { // Already sorted globally by probability
+                    const el = createParlayDisplayElement(p, true); 
+                    if (manuallySelectedParlayIds.has(p.id)) { 
+                        el.classList.add('is-selected');
+                        const cb = el.querySelector('.select-parlay-checkbox');
+                        if(cb) cb.checked = true;
+                    }
+                    allParlaysListDiv.appendChild(el);
+                });
+            }
+            updateConflictVisualsAndAvailability(); 
+        }
+
+        // --- Event Listeners ---
+        addLegBtn.addEventListener('click', addLeg);
+        clearLegsBtn.addEventListener('click', clearAllLegs);
+        analyzeBtn.addEventListener('click', analyzeAll);
+        tierFilterSelect.addEventListener('change', renderAllPotentialParlays); 
+        findOptimalBtn.addEventListener('click', findOptimal);
+        calcBetSizesBtn.addEventListener('click', calculateBetSizes);
+
+        // --- Init ---
+        renderInputLegs(); analyzeBtn.disabled=true; calcBetSizesBtn.disabled=true;
+    </script>
+</body>
+</html>
